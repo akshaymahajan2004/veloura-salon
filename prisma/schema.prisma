@@ -1,0 +1,480 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  OWNER
+  MANAGER
+  STAFF
+}
+
+enum PreferredContact {
+  EMAIL
+  WHATSAPP
+  PHONE
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  REJECTED
+}
+
+enum BookingConfirmationMode {
+  AUTO_CONFIRM
+  MANUAL_APPROVAL
+}
+
+enum PaymentMode {
+  PAY_AT_SALON
+  DEPOSIT
+  FULL_PAYMENT
+}
+
+enum PaymentProvider {
+  PAY_AT_SALON
+  RAZORPAY
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum EmailTemplateType {
+  BOOKING_CONFIRMED
+  BOOKING_PENDING
+  SALON_NOTIFICATION
+  BOOKING_CANCELLED
+  BOOKING_RESCHEDULED
+  REMINDER_24H
+  REMINDER_2H
+  CONTACT_INQUIRY
+}
+
+enum EmailDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum ArticleStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model AdminUser {
+  id                  String     @id @default(cuid())
+  email               String     @unique
+  name                String
+  passwordHash        String
+  role                AdminRole  @default(MANAGER)
+  isActive            Boolean    @default(true)
+  failedLoginAttempts Int        @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+  auditLogs           AuditLog[]
+}
+
+model Customer {
+  id               String           @id @default(cuid())
+  fullName         String
+  email            String           @unique
+  phone            String
+  preferredContact PreferredContact @default(EMAIL)
+  notes            String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  appointments     Appointment[]
+
+  @@index([email])
+  @@index([phone])
+}
+
+model ServiceCategory {
+  id           String    @id @default(cuid())
+  name         String
+  slug         String    @unique
+  description  String?
+  displayOrder Int       @default(0)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  services     Service[]
+
+  @@index([displayOrder])
+}
+
+model Service {
+  id                   String           @id @default(cuid())
+  slug                 String           @unique
+  name                 String
+  categoryId           String
+  category             ServiceCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  description          String
+  inclusions           String[]         @default([])
+  imageUrl             String?
+  priceMinor           Int
+  discountedPriceMinor Int?
+  durationMinutes      Int
+  bufferMinutes        Int              @default(15)
+  isFeatured           Boolean          @default(false)
+  bookingEnabled       Boolean          @default(true)
+  isActive             Boolean          @default(true)
+  displayOrder         Int              @default(0)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  stylistServices      StylistService[]
+  appointments         Appointment[]
+  packages             PackageOffer[]
+
+  @@index([categoryId, isActive, displayOrder])
+  @@index([isFeatured, isActive])
+}
+
+model Stylist {
+  id              String           @id @default(cuid())
+  slug            String           @unique
+  name            String
+  role            String
+  bio             String
+  portraitUrl     String?
+  specializations String[]         @default([])
+  experienceLabel String?
+  instagramUrl    String?
+  isActive        Boolean          @default(true)
+  displayOrder    Int              @default(0)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  services        StylistService[]
+  schedules       StylistSchedule[]
+  breaks          StylistBreak[]
+  timeOffs        StylistTimeOff[]
+  appointments    Appointment[]
+  galleryImages   GalleryImage[]
+  transformations Transformation[]
+
+  @@index([isActive, displayOrder])
+}
+
+model StylistService {
+  stylistId String
+  serviceId String
+  stylist   Stylist @relation(fields: [stylistId], references: [id], onDelete: Cascade)
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([stylistId, serviceId])
+  @@index([serviceId])
+}
+
+model StylistSchedule {
+  id        String  @id @default(cuid())
+  stylistId String
+  stylist   Stylist @relation(fields: [stylistId], references: [id], onDelete: Cascade)
+  dayOfWeek Int // 0 = Sunday ... 6 = Saturday
+  isWorking Boolean @default(true)
+  startTime String // "10:00"
+  endTime   String // "20:00"
+
+  @@unique([stylistId, dayOfWeek])
+}
+
+model StylistBreak {
+  id        String  @id @default(cuid())
+  stylistId String
+  stylist   Stylist @relation(fields: [stylistId], references: [id], onDelete: Cascade)
+  dayOfWeek Int
+  startTime String // "13:30"
+  endTime   String // "14:15"
+  label     String  @default("Break")
+
+  @@index([stylistId, dayOfWeek])
+}
+
+model StylistTimeOff {
+  id        String   @id @default(cuid())
+  stylistId String
+  stylist   Stylist  @relation(fields: [stylistId], references: [id], onDelete: Cascade)
+  startAt   DateTime
+  endAt     DateTime
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([stylistId, startAt, endAt])
+}
+
+model SalonBusinessHours {
+  id        String  @id @default(cuid())
+  dayOfWeek Int     @unique // 0 = Sunday ... 6 = Saturday
+  isOpen    Boolean @default(true)
+  openTime  String // "10:00"
+  closeTime String // "20:00"
+}
+
+model Holiday {
+  id        String  @id @default(cuid())
+  dateStr   String  @unique // "YYYY-MM-DD" in salon local timezone
+  name      String
+  isClosed  Boolean @default(true)
+  openTime  String?
+  closeTime String?
+}
+
+model Appointment {
+  id                   String              @id @default(cuid())
+  bookingRef           String              @unique
+  customerId           String
+  customer             Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  serviceId            String
+  service              Service             @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  stylistId            String
+  stylist              Stylist             @relation(fields: [stylistId], references: [id], onDelete: Restrict)
+  startAt              DateTime
+  endAt                DateTime
+  bufferEndAt          DateTime
+  status               AppointmentStatus   @default(CONFIRMED)
+  priceMinor           Int
+  depositRequiredMinor Int                 @default(0)
+  currency             String              @default("INR")
+  notes                String?
+  internalNotes        String?
+  cancellationReason   String?
+  cancelledAt          DateTime?
+  holdExpiresAt        DateTime?
+  reminder24hSentAt    DateTime?
+  reminder2hSentAt     DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  bookingTokens        BookingToken[]
+  payments             Payment[]
+  emailNotifications   EmailNotification[]
+
+  @@index([stylistId, startAt, bufferEndAt, status])
+  @@index([startAt, status])
+  @@index([customerId])
+}
+
+model BookingToken {
+  id            String      @id @default(cuid())
+  appointmentId String
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  tokenHash     String      @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  createdAt     DateTime    @default(now())
+
+  @@index([appointmentId])
+}
+
+model Payment {
+  id                String          @id @default(cuid())
+  appointmentId     String
+  appointment       Appointment     @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  provider          PaymentProvider @default(PAY_AT_SALON)
+  status            PaymentStatus   @default(PENDING)
+  amountMinor       Int
+  currency          String          @default("INR")
+  providerOrderId   String?         @unique
+  providerPaymentId String?         @unique
+  providerSignature String?
+  webhookEventId    String?         @unique
+  metadata          Json?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([appointmentId])
+}
+
+model EmailNotification {
+  id                String              @id @default(cuid())
+  appointmentId     String?
+  appointment       Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  recipientEmail    String
+  templateType      EmailTemplateType
+  subject           String
+  status            EmailDeliveryStatus @default(PENDING)
+  providerMessageId String?
+  errorMessage      String?
+  attempts          Int                 @default(0)
+  lastAttemptAt     DateTime?
+  sentAt            DateTime?
+  payloadJson       Json?
+  createdAt         DateTime            @default(now())
+
+  @@index([status, createdAt])
+  @@index([appointmentId])
+}
+
+model GalleryImage {
+  id           String   @id @default(cuid())
+  title        String
+  category     String
+  imageUrl     String
+  description  String?
+  stylistId    String?
+  stylist      Stylist? @relation(fields: [stylistId], references: [id], onDelete: SetNull)
+  isFeatured   Boolean  @default(false)
+  displayOrder Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([category, isActive, displayOrder])
+}
+
+model Transformation {
+  id             String   @id @default(cuid())
+  title          String
+  beforeImageUrl String
+  afterImageUrl  String
+  serviceType    String
+  stylistId      String?
+  stylist        Stylist? @relation(fields: [stylistId], references: [id], onDelete: SetNull)
+  description    String?
+  displayOrder   Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([isActive, displayOrder])
+}
+
+model PackageOffer {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  name            String
+  subtitle        String
+  priceMinor      Int
+  durationMinutes Int
+  inclusions      String[] @default([])
+  isFeatured      Boolean  @default(false)
+  serviceId       String?
+  service         Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  displayOrder    Int      @default(0)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([isActive, displayOrder])
+}
+
+model Testimonial {
+  id           String   @id @default(cuid())
+  customerName String
+  rating       Int      @default(5)
+  reviewText   String
+  source       String?
+  avatarUrl    String?
+  isApproved   Boolean  @default(false)
+  isVisible    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isApproved, isVisible])
+}
+
+model BlogCategory {
+  id        String     @id @default(cuid())
+  name      String
+  slug      String     @unique
+  createdAt DateTime   @default(now())
+  posts     BlogPost[]
+}
+
+model BlogPost {
+  id                 String        @id @default(cuid())
+  slug               String        @unique
+  title              String
+  excerpt            String
+  content            String
+  coverImageUrl      String?
+  categoryId         String
+  category           BlogCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  authorName         String
+  status             ArticleStatus @default(DRAFT)
+  publishedAt        DateTime?
+  readingTimeMinutes Int           @default(3)
+  seoTitle           String?
+  seoDescription     String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+}
+
+model BusinessSetting {
+  id                       String                  @id @default("default")
+  salonName                String                  @default("Veloura")
+  logoUrl                  String?
+  tagline                  String                  @default("Precision grooming. Personal style. An experience worth coming back for.")
+  address                  String                  @default("42 Altamount Road, Cumballa Hill, Mumbai 400026")
+  phone                    String                  @default("+91 98200 00000")
+  whatsappNumber           String                  @default("919820000000")
+  email                    String                  @default("concierge@veloura.example.com")
+  instagramUrl             String?
+  googleMapsUrl            String?
+  timezone                 String                  @default("Asia/Kolkata")
+  currency                 String                  @default("INR")
+  slotIntervalMinutes      Int                     @default(30)
+  defaultBufferMinutes     Int                     @default(15)
+  minNoticeMinutes         Int                     @default(120)
+  maxAdvanceDays           Int                     @default(60)
+  cancellationWindowHours  Int                     @default(12)
+  rescheduleWindowHours    Int                     @default(6)
+  pendingExpirationMinutes Int                     @default(15)
+  bookingConfirmationMode  BookingConfirmationMode @default(AUTO_CONFIRM)
+  onlinePaymentsEnabled    Boolean                 @default(false)
+  paymentMode              PaymentMode             @default(PAY_AT_SALON)
+  depositPercentage        Int                     @default(30)
+  reminder24hEnabled       Boolean                 @default(true)
+  reminder2hEnabled        Boolean                 @default(true)
+  cancellationPolicy       String                  @default("Appointments may be cancelled or rescheduled up to 12 hours prior to the reserved time without charge.")
+  reschedulingPolicy       String                  @default("Rescheduling is available up to 6 hours before your appointment via your private management link.")
+  lateArrivalPolicy        String                  @default("Please arrive 10 minutes prior to your appointment. Arrivals more than 15 minutes late may require adjusting service scope.")
+  depositPolicy            String                  @default("Selected appointments or packages may require an advance deposit, applied in full toward your final service total.")
+  noShowPolicy             String                  @default("Missed appointments without prior notice may require a booking deposit for future reservations.")
+  updatedAt                DateTime                @updatedAt
+}
+
+model ContactSubmission {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  phone     String?
+  subject   String
+  message   String
+  ipHash    String?
+  status    String   @default("NEW")
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id          String     @id @default(cuid())
+  adminUserId String?
+  adminUser   AdminUser? @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+  action      String
+  entityType  String
+  entityId    String?
+  details     Json?
+  ipAddress   String?
+  createdAt   DateTime   @default(now())
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}
+
