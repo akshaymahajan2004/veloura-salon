@@ -13,3 +13,5 @@ export async function POST(request: NextRequest) {
   const result = await processDueAppointmentReminders();
   return NextResponse.json({ ok: true, ...result });
 }
+
+export { POST as GET };
