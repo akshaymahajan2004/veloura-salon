@@ -24,7 +24,7 @@ export const BRAND_DEFAULTS: BrandDefaults = {
   mapsUrl:
     process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL ||
     "https://maps.google.com/?q=Altamount+Road+Mumbai",
-  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
+  siteUrl: process.env.NEXT_SITE_URL || "http://localhost:3000",
   timezone: "Asia/Kolkata",
   currency: "INR",
   instagramUrl: "https://instagram.com",
